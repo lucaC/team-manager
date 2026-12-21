@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo - Gestione Società Sportiva</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#1c2733}
+body{margin:0;background:#f4f6f8}
+header{background:#12314e;color:#fff;padding:12px 20px;display:flex;flex-wrap:wrap;gap:16px;align-items:center}
+header h1{font-size:18px;margin:0;flex:1}
+header label{font-size:13px;display:flex;gap:6px;align-items:center}
+select,input,button{font:inherit}
+nav{display:flex;gap:4px;background:#fff;padding:8px 20px;border-bottom:1px solid #dde3e8;flex-wrap:wrap}
+nav button{border:0;background:none;padding:8px 12px;cursor:pointer;border-radius:6px;color:#12314e}
+nav button.active{background:#12314e;color:#fff}
+main{padding:20px;max-width:1100px;margin:0 auto}
+section{background:#fff;border:1px solid #dde3e8;border-radius:8px;padding:16px;margin-bottom:16px}
+h2{font-size:16px;margin:0 0 12px}
+h3{font-size:14px;margin:16px 0 8px}
+form .row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+form label{display:flex;flex-direction:column;font-size:12px;gap:4px;flex:1;min-width:160px}
+button.primary{background:#12314e;color:#fff;border:0;padding:8px 16px;border-radius:6px;cursor:pointer}
+button.danger{background:none;border:0;color:#b00020;cursor:pointer;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #e6ebef;vertical-align:top}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;font-size:13px}
+.checks label{flex-direction:row;align-items:center;min-width:0}
+.muted{color:#5c6b78;font-size:12px}
+.badge{display:inline-block;background:#e8eef4;border-radius:4px;padding:1px 6px;margin:1px 2px;font-size:12px}
+footer{padding:12px 20px}
+</style>
+</head>
+<body>
+<header>
+<h1>Demo Gestione Società Sportiva</h1>
+<label>Profilo demo
+<select id="profilo">
+<option value="segreteria">Segreteria</option>
+<option value="allenatore">Allenatore</option>
+<option value="genitore">Genitore</option>
+</select>
+</label>
+<label id="ctxGen" hidden>Genitore
+<select id="genitoreSel"></select>
+</label>
+</header>
+<nav id="nav"></nav>
+<main id="app"></main>
+<footer class="muted">Demo senza autenticazione: il profilo utente è simulato. I dati sono salvati nel browser (localStorage).</footer>
+<script>
+const KEY='demo_societa_sportiva_v1';
+const $=s=>document.querySelector(s);
+const uid=()=>Math.random().toString(36).slice(2,10);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db=load();
+let ruolo='segreteria';
+let genitoreId=null;
+let tab='giocatori';
+
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.giocatori)return d}catch(e){}return seed()}
+function save(){localStorage.setItem(KEY,JSON.stringify(db))}
+function seed(){
+const g1={id:uid(),nome:'Maria',cognome:'Rossi',telefono:'333 1234567',email:'maria.rossi@example.it'};
+const g2={id:uid(),nome:'Luca',cognome:'Rossi',telefono:'333 7654321',email:'luca.rossi@example.it'};
+const g3={id:uid(),nome:'Anna',cognome:'Bianchi',telefono:'335 1112233',email:'anna.bianchi@example.it'};
+const p1={id:uid(),nome:'Marco',cognome:'Rossi',nato:'2011-05-12',genitoreIds:[g1.id,g2.id]};
+const p2={id:uid(),nome:'Sofia',cognome:'Rossi',nato:'2013-09-30',genitoreIds:[g1.id,g2.id]};
+const p3={id:uid(),nome:'Luca',cognome:'Bianchi',nato:'2010-02-18',genitoreIds:[g3.id]};
+const s1={id:uid(),nome:'Under 15',categoria:'Ragazzi',giocatoreIds:[p1.id,p3.id]};
+const s2={id:uid(),nome:'Under 13',categoria:'Ragazzi',giocatoreIds:[p2.id]};
+const pa1={id:uid(),data:'2026-01-20',orario:'15:30',campo:'Campo comunale',convOrario:'14:30',convLuogo:'Sede società',squadraId:s1.id,convocati:[p1.id,p3.id]};
+return{genitori:[g1,g2,g3],giocatori:[p1,p2,p3],squadre:[s1,s2],partite:[pa1]};
+}
+
+const playerById=id=>db.giocatori.find(p=>p.id===id);
+const parentById=id=>db.genitori.find(g=>g.id===id);
+const teamById=id=>db.squadre.find(s=>s.id===id);
+const fullName=o=>o?(o.nome+' '+o.cognome):'';
+const teamsOf=pid=>db.squadre.filter(s=>s.giocatoreIds.includes(pid));
+const childrenOf=gid=>db.giocatori.filter(p=>p.genitoreIds.includes(gid));
+const canAnag=()=>ruolo==='segreteria';
+const canSport=()=>ruolo==='segreteria'||ruolo==='allenatore';
+
+const tabs=[
+{id:'giocatori',label:'Giocatori',show:()=>ruolo!=='genitore'},
+{id:'genitori',label:'Genitori',show:()=>ruolo==='segreteria'},
+{id:'squadre',label:'Squadre',show:()=>true},
+{id:'partite',label:'Partite',show:()=>true},
+{id:'famiglia',label:'Mia famiglia',show:()=>ruolo==='genitore'}
+];
+
+function visibleTeams(){if(ruolo!=='genitore')return db.squadre;const kids=childrenOf(genitoreId).map(p=>p.id);return db.squadre.filter(s=>s.giocatoreIds.some(id=>kids.includes(id)))}
+function visibleMatches(){if(ruolo!=='genitore')return db.partite;const kids=childrenOf(genitoreId).map(p=>p.id);return db.partite.filter(pa=>pa.convocati.some(id=>kids.includes(id))||kids.some(id=>((teamById(pa.squadraId)||{giocatoreIds:[]}).giocatoreIds).includes(id)))}
+
+function renderNav(){
+$('#nav').innerHTML=tabs.filter(t=>t.show()).map(t=>`<button data-tab="${t.id}" class="${t.id===tab?'active':''}">${t.label}</button>`).join('');
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
+}
+
+function initProfile(){
+const gs=$('#genitoreSel');
+gs.innerHTML=db.genitori.map(g=>`<option value="${g.id}">${esc(fullName(g))}</option>`).join('');
+if(!genitoreId||!parentById(genitoreId))genitoreId=db.genitori[0]?db.genitori[0].id:null;
+gs.value=genitoreId||'';
+$('#ctxGen').hidden=ruolo!=='genitore';
+$('#profilo').value=ruolo;
+}
+
+function playersView(){
+let html='<section><h2>Giocatori</h2>';
+if(canAnag()){
+html+=`<form id="fPlayer"><div class="row">
+<label>Nome<input name="nome" required></label>
+<label>Cognome<input name="cognome" required></label>
+<label>Data di nascita<input type="date" name="nato"></label>
+</div><div class="row">
+<label>Genitore 1 (facoltativo)<select name="g1"><option value="">-</option>${db.genitori.map(g=>`<option value="${g.id}">${esc(fullName(g))}</option>`).join('')}</select></label>
+<label>Genitore 2 (facoltativo)<select name="g2"><option value="">-</option>${db.genitori.map(g=>`<option value="${g.id}">${esc(fullName(g))}</option>`).join('')}</select></label>
+</div><p class="muted">Ogni giocatore può avere al massimo due genitori.</p>
+<button class="primary">Aggiungi giocatore</button></form>`;
+}
+html+='<table><tr><th>Nome</th><th>Nato</th><th>Genitori</th><th>Squadre</th>'+(canAnag()?'<th></th>':'')+'</tr>';
+db.giocatori.forEach(p=>{
+html+=`<tr><td>${esc(fullName(p))}</td><td>${esc(p.nato||'')}</td><td>${p.genitoreIds.map(id=>esc(fullName(parentById(id)))).join(', ')||'-'}</td><td>${teamsOf(p.id).map(s=>`<span class="badge">${esc(s.nome)}</span>`).join('')||'-'}</td>${canAnag()?`<td><button class="danger" data-del="player" data-id="${p.id}">Elimina</button></td>`:''}</tr>`;
+});
+return html+'</table></section>';
+}
+
+function parentsView(){
+let html='<section><h2>Genitori</h2>';
+html+=`<form id="fParent"><div class="row">
+<label>Nome<input name="nome" required></label>
+<label>Cognome<input name="cognome" required></label>
+<label>Telefono<input name="telefono"></label>
+<label>Email<input type="email" name="email"></label>
+</div><button class="primary">Aggiungi genitore</button></form></section>`;
+html+='<section><table><tr><th>Genitore</th><th>Contatti</th><th>Figli</th><th></th></tr>';
+db.genitori.forEach(g=>{
+html+=`<tr><td>${esc(fullName(g))}</td><td>${esc(g.telefono||'')} ${esc(g.email||'')}</td><td>${childrenOf(g.id).map(p=>esc(fullName(p))).join(', ')||'-'}</td><td><button class="danger" data-del="parent" data-id="${g.id}">Elimina</button></td></tr>`;
+});
+return html+'</table></section>';
+}
+
+function teamsView(){
+let html='<section><h2>Squadre</h2>';
+if(canSport()){
+html+=`<form id="fTeam"><div class="row">
+<label>Nome squadra<input name="nome" required></label>
+<label>Categoria<input name="categoria"></label>
+</div><h3>Giocatori</h3><div class="checks">${db.giocatori.map(p=>`<label><input type="checkbox" name="giocatori" value="${p.id}">${esc(fullName(p))}</label>`).join('')||'<span class="muted">Nessun giocatore presente.</span>'}</div><br><button class="primary">Crea squadra</button></form>`;
+}
+html+='</section>';
+visibleTeams().forEach(s=>{
+html+=`<section><h3>${esc(s.nome)} <span class="muted">${esc(s.categoria||'')}</span></h3><p>${s.giocatoreIds.map(id=>playerById(id)).filter(Boolean).map(p=>`<span class="badge">${esc(fullName(p))}</span>`).join('')||'<span class="muted">Nessun giocatore</span>'}</p>${canSport()?`<button class="danger" data-del="team" data-id="${s.id}">Elimina squadra</button>`:''}</section>`;
+});
+return html;
+}
+
+function matchCard(pa){
+const conv=pa.convocati.map(id=>playerById(id)).filter(Boolean);
+return `<section><h2>${esc(pa.data)} ${esc(pa.orario)} - ${esc(pa.campo)}</h2>
+<p><strong>Convocazione:</strong> ${esc(pa.convOrario||'')} ${esc(pa.convLuogo||'')}<br>
+<strong>Squadra:</strong> ${esc((teamById(pa.squadraId)||{}).nome||'-')}</p>
+<h3>Giocatori convocati (${conv.length})</h3>
+<p>${conv.map(p=>esc(fullName(p))).join(', ')||'-'}</p>
+${canSport()?`<button class="danger" data-del="match" data-id="${pa.id}">Elimina partita</button>`:''}</section>`;
+}
+
+function matchesView(){
+let html='';
+if(canSport()){
+html+=`<section><h2>Crea partita</h2><form id="fMatch">
+<div class="row">
+<label>Data<input type="date" name="data" required></label>
+<label>Orario partita<input type="time" name="orario" required></label>
+<label>Campo di gioco<input name="campo" required></label>
+</div><div class="row">
+<label>Orario convocazione<input type="time" name="convOrario"></label>
+<label>Luogo convocazione<input name="convLuogo"></label>
+<label>Squadra (facoltativa)<select name="squadra"><option value="">-</option>${db.squadre.map(s=>`<option value="${s.id}">${esc(s.nome)}</option>`).join('')}</select></label>
+</div><h3>Giocatori convocati</h3><div class="checks">${db.giocatori.map(p=>`<label><input type="checkbox" name="convocati" value="${p.id}">${esc(fullName(p))} <span class="muted">${teamsOf(p.id).map(s=>esc(s.nome)).join(', ')}</span></label>`).join('')||'<span class="muted">Nessun giocatore presente.</span>'}</div><br><button class="primary">Crea partita</button></form></section>`;
+}
+html+='<h2>Partite</h2>';
+const ms=visibleMatches();
+if(!ms.length)html+='<p class="muted">Nessuna partita.</p>';
+ms.slice().sort((a,b)=>(a.data+a.orario).localeCompare(b.data+b.orario)).forEach(pa=>{html+=matchCard(pa)});
+return html;
+}
+
+function familyView(){
+const g=parentById(genitoreId);
+if(!g)return'<section><p>Nessun genitore disponibile. La segreteria deve prima creare i genitori.</p></section>';
+const kids=childrenOf(g.id);
+let html=`<section><h2>Mia famiglia</h2><p>${esc(fullName(g))}</p><h3>Figli giocatori</h3>`;
+if(!kids.length)html+='<p class="muted">Nessun figlio associato.</p>';
+kids.forEach(p=>{
+const teams=teamsOf(p.id);
+html+=`<h3>${esc(fullName(p))}</h3><p>Squadre: ${teams.map(s=>`<span class="badge">${esc(s.nome)}</span>`).join('')||'-'}</p>`;
+const ms=db.partite.filter(pa=>pa.convocati.includes(p.id)||((teamById(pa.squadraId)||{giocatoreIds:[]}).giocatoreIds).includes(p.id));
+if(ms.length){
+html+='<p class="muted">Partite:</p><ul>'+ms.map(pa=>`<li>${esc(pa.data)} ${esc(pa.orario)} - ${esc(pa.campo)}; convocazione ${esc(pa.convOrario||'')} ${esc(pa.convLuogo||'')}; <strong>${pa.convocati.includes(p.id)?'convocato':'non convocato'}</strong></li>`).join('')+'</ul>';
+}
+});
+return html+'</section>';
+}
+
+function del(kind,id){
+if(!confirm('Confermi l\'eliminazione?'))return;
+if(kind==='player'){db.giocatori=db.giocatori.filter(p=>p.id!==id);db.squadre.forEach(s=>s.giocatoreIds=s.giocatoreIds.filter(x=>x!==id));db.partite.forEach(pa=>pa.convocati=pa.convocati.filter(x=>x!==id))}
+if(kind==='parent'){db.genitori=db.genitori.filter(g=>g.id!==id);db.giocatori.forEach(p=>p.genitoreIds=p.genitoreIds.filter(x=>x!==id));if(genitoreId===id)genitoreId=db.genitori[0]?db.genitori[0].id:null}
+if(kind==='team'){db.squadre=db.squadre.filter(s=>s.id!==id);db.partite.forEach(pa=>{if(pa.squadraId===id)pa.squadraId=null})}
+if(kind==='match'){db.partite=db.partite.filter(p=>p.id!==id)}
+save();render();
+}
+
+function bindForms(){
+const fp=$('#fPlayer');
+if(fp)fp.onsubmit=e=>{e.preventDefault();const f=new FormData(fp);const ids=[f.get('g1'),f.get('g2')].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).slice(0,2);db.giocatori.push({id:uid(),nome:f.get('nome'),cognome:f.get('cognome'),nato:f.get('nato'),genitoreIds:ids});save();render()};
+const fg=$('#fParent');
+if(fg)fg.onsubmit=e=>{e.preventDefault();const f=new FormData(fg);db.genitori.push({id:uid(),nome:f.get('nome'),cognome:f.get('cognome'),telefono:f.get('telefono'),email:f.get('email')});save();render()};
+const fs=$('#fTeam');
+if(fs)fs.onsubmit=e=>{e.preventDefault();const f=new FormData(fs);db.squadre.push({id:uid(),nome:f.get('nome'),categoria:f.get('categoria'),giocatoreIds:f.getAll('giocatori')});save();render()};
+const fm=$('#fMatch');
+if(fm)fm.onsubmit=e=>{e.preventDefault();const f=new FormData(fm);db.partite.push({id:uid(),data:f.get('data'),orario:f.get('orario'),campo:f.get('campo'),convOrario:f.get('convOrario'),convLuogo:f.get('convLuogo'),squadraId:f.get('squadra')||null,convocati:f.getAll('convocati')});save();render()};
+}
+
+function render(){
+initProfile();
+renderNav();
+const views={giocatori:playersView,genitori:parentsView,squadre:teamsView,partite:matchesView,famiglia:familyView};
+$('#app').innerHTML=views[tab]?views[tab]():'';
+bindForms();
+}
+
+document.addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(b)del(b.dataset.del,b.dataset.id)});
+$('#profilo').onchange=e=>{ruolo=e.target.value;if(!tabs.find(t=>t.id===tab&&t.show()))tab=tabs.find(t=>t.show()).id;render()};
+$('#genitoreSel').onchange=e=>{genitoreId=e.target.value;render()};
+
+render();
+</script>
+</body>
+</html>
