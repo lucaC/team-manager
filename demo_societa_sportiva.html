@@ -22,6 +22,7 @@ form .row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 form label{display:flex;flex-direction:column;font-size:12px;gap:4px;flex:1;min-width:160px}
 button.primary{background:#12314e;color:#fff;border:0;padding:8px 16px;border-radius:6px;cursor:pointer}
 button.danger{background:none;border:0;color:#b00020;cursor:pointer;font-size:12px}
+button.sort{border:0;background:none;padding:0;font:inherit;font-weight:bold;cursor:pointer;color:inherit}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #e6ebef;vertical-align:top}
 .checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;font-size:13px}
@@ -62,6 +63,8 @@ let allenatoreId=null;
 let genitoreId=null;
 let tab='giocatori';
 let convSel=new Set();
+let partitaSortAsc=true;
+let giocatoreSortAsc=true;
 
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.giocatori&&d.allenatori){(d.partite||[]).forEach(pa=>{if(pa.avversaria===undefined)pa.avversaria='';if(typeof pa.casa!=='boolean')pa.casa=true});return d}}catch(e){}return seed()}
 function save(){localStorage.setItem(KEY,JSON.stringify(db))}
@@ -153,9 +156,10 @@ html+=`<form id="fPlayer"><div class="row">
 </div><p class="muted">Ogni giocatore può avere al massimo due genitori.</p>
 <button class="primary">Aggiungi giocatore</button></form>`;
 }
-html+='<table><tr><th>Nome</th><th>Nato</th><th>Genitori</th><th>Squadre</th>'+(canAnag()?'<th></th>':'')+'</tr>';
-visiblePlayers().forEach(p=>{
-html+=`<tr><td>${esc(fullName(p))}</td><td>${esc(p.nato||'')}</td><td>${p.genitoreIds.map(id=>esc(fullName(parentById(id)))).join(', ')||'-'}</td><td>${teamsOfVisible(p.id).map(s=>`<span class="badge">${esc(s.nome)}</span>`).join('')||'-'}</td>${canAnag()?`<td><button class="danger" data-del="player" data-id="${p.id}">Elimina</button></td>`:''}</tr>`;
+html+=`<table><tr><th>Nome</th><th><button class="sort" id="sortGiocatoriNato">Nato ${giocatoreSortAsc?'↑':'↓'}</button></th><th>Genitori</th><th>Squadre</th>${canAnag()?'<th></th>':''}</tr>`;
+const players=visiblePlayers().slice().sort((a,b)=>{if(!a.nato&&!b.nato)return 0;if(!a.nato)return 1;if(!b.nato)return-1;const cmp=a.nato.localeCompare(b.nato);return giocatoreSortAsc?cmp:-cmp});
+players.forEach(p=>{
+html+=`<tr><td>${esc(fullName(p))}</td><td>${esc(p.nato?formatData(p.nato):'')}</td><td>${p.genitoreIds.map(id=>esc(fullName(parentById(id)))).join(', ')||'-'}</td><td>${teamsOfVisible(p.id).map(s=>`<span class="badge">${esc(s.nome)}</span>`).join('')||'-'}</td>${canAnag()?`<td><button class="danger" data-del="player" data-id="${p.id}">Elimina</button></td>`:''}</tr>`;
 });
 return html+'</table></section>';
 }
@@ -207,27 +211,19 @@ html+=`<section><h3>${esc(s.nome)} <span class="muted">${esc(s.categoria||'')}</
 return html;
 }
 
+function formatData(data){return(data||'').split('-').reverse().join('/')}
 function matchName(pa){
 const nostra=pa.squadraId?((teamById(pa.squadraId)||{}).nome||'-'):'-';
 const avversaria=pa.avversaria||'-';
 const home=pa.casa?nostra:avversaria;
 const away=pa.casa?avversaria:nostra;
-const data=(pa.data||'').split('-').reverse().join('/');
-return`${data} / ${home} vs ${away}`;
+return`${home} vs ${away}`;
 }
 
-function matchCard(pa){
+function matchRow(pa){
 const conv=pa.convocati.map(id=>playerById(id)).filter(Boolean);
 const nostra=pa.squadraId?((teamById(pa.squadraId)||{}).nome||'-'):'-';
-return `<section><h2>${esc(matchName(pa))}</h2>
-<p><strong>Orario:</strong> ${esc(pa.orario||'')}<br>
-<strong>Campo:</strong> ${esc(pa.campo||'')}<br>
-<strong>Convocazione:</strong> ${esc(pa.convOrario||'')} ${esc(pa.convLuogo||'')}<br>
-<strong>Squadra:</strong> ${esc(nostra)} (${pa.casa?'casa':'trasferta'})<br>
-<strong>Avversaria:</strong> ${esc(pa.avversaria||'-')}</p>
-<h3>Giocatori convocati (${conv.length})</h3>
-<p>${conv.map(p=>esc(fullName(p))).join(', ')||'-'}</p>
-${canSport()?`<button class="danger" data-del="match" data-id="${pa.id}">Elimina partita</button>`:''}</section>`;
+return `<tr><td>${esc(formatData(pa.data))}</td><td>${esc(pa.orario||'')}</td><td>${esc(matchName(pa))}<br><span class="muted">${esc(nostra)} (${pa.casa?'casa':'trasferta'})</span></td><td>${esc(pa.campo||'')}</td><td>${esc(pa.convOrario||'')} ${esc(pa.convLuogo||'')}</td><td>${conv.map(p=>esc(fullName(p))).join(', ')||'-'}</td>${canSport()?`<td><button class="danger" data-del="match" data-id="${pa.id}">Elimina</button></td>`:''}</tr>`;
 }
 
 function matchesView(){
@@ -249,10 +245,11 @@ html+=`<section><h2>Crea partita</h2><form id="fMatch">
 </div><h3>Giocatori convocati</h3><p class="muted">Selezionando una squadra sono elencati solo i suoi giocatori.</p><div class="checks" id="convChecks"></div><br><button class="primary">Crea partita</button></form></section>`;
 }
 html+='<h2>Partite</h2>';
-const ms=visibleMatches();
-if(!ms.length)html+='<p class="muted">Nessuna partita.</p>';
-ms.slice().sort((a,b)=>(a.data+a.orario).localeCompare(b.data+b.orario)).forEach(pa=>{html+=matchCard(pa)});
-return html;
+const ms=visibleMatches().slice().sort((a,b)=>{const cmp=(a.data||'').localeCompare(b.data||'')||(a.orario||'').localeCompare(b.orario||'');return partitaSortAsc?cmp:-cmp});
+if(!ms.length)return html+'<p class="muted">Nessuna partita.</p>';
+html+=`<section><table><tr><th><button class="sort" id="sortPartiteData">Data ${partitaSortAsc?'↑':'↓'}</button></th><th>Orario</th><th>Partita</th><th>Campo</th><th>Convocazione</th><th>Giocatori convocati</th>${canSport()?'<th></th>':''}</tr>`;
+ms.forEach(pa=>{html+=matchRow(pa)});
+return html+'</table></section>';
 }
 
 function familyView(){
@@ -266,7 +263,7 @@ const teams=teamsOf(p.id);
 html+=`<h3>${esc(fullName(p))}</h3><p>Squadre: ${teams.map(s=>`<span class="badge">${esc(s.nome)}</span>`).join('')||'-'}</p>`;
 const ms=db.partite.filter(pa=>pa.convocati.includes(p.id)||((teamById(pa.squadraId)||{giocatoreIds:[]}).giocatoreIds).includes(p.id));
 if(ms.length){
-html+='<p class="muted">Partite:</p><ul>'+ms.map(pa=>`<li>${esc(matchName(pa))} ${esc(pa.orario)} - ${esc(pa.campo)}; convocazione ${esc(pa.convOrario||'')} ${esc(pa.convLuogo||'')}; <strong>${pa.convocati.includes(p.id)?'convocato':'non convocato'}</strong></li>`).join('')+'</ul>';
+html+='<p class="muted">Partite:</p><ul>'+ms.map(pa=>`<li>${esc(formatData(pa.data))} / ${esc(matchName(pa))} ${esc(pa.orario)} - ${esc(pa.campo)}; convocazione ${esc(pa.convOrario||'')} ${esc(pa.convLuogo||'')}; <strong>${pa.convocati.includes(p.id)?'convocato':'non convocato'}</strong></li>`).join('')+'</ul>';
 }
 });
 return html+'</section>';
@@ -308,6 +305,10 @@ sel.onchange=()=>{fm.querySelectorAll('[name=convocati]:checked').forEach(c=>con
 renderConvChecks(sel.value);
 fm.onsubmit=e=>{e.preventDefault();const f=new FormData(fm);db.partite.push({id:uid(),data:f.get('data'),orario:f.get('orario'),campo:f.get('campo'),convOrario:f.get('convOrario'),convLuogo:f.get('convLuogo'),squadraId:f.get('squadra')||null,avversaria:f.get('avversaria'),casa:f.get('casa')==='on',convocati:f.getAll('convocati')});save();render()};
 }
+const sortPartite=$('#sortPartiteData');
+if(sortPartite)sortPartite.onclick=()=>{partitaSortAsc=!partitaSortAsc;render()};
+const sortGiocatori=$('#sortGiocatoriNato');
+if(sortGiocatori)sortGiocatori.onclick=()=>{giocatoreSortAsc=!giocatoreSortAsc;render()};
 }
 
 function render(){
